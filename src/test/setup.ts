@@ -3,6 +3,20 @@ jest.mock("@react-native-async-storage/async-storage", () =>
   require("@react-native-async-storage/async-storage/jest/async-storage-mock")
 );
 
+// Mock expo-secure-store for Node/Jest unit test environment
+jest.mock("expo-secure-store", () => {
+  const store: Record<string, string> = {};
+  return {
+    getItemAsync: jest.fn(async (key: string) => (key in store ? store[key] : null)),
+    setItemAsync: jest.fn(async (key: string, value: string) => {
+      store[key] = value;
+    }),
+    deleteItemAsync: jest.fn(async (key: string) => {
+      delete store[key];
+    }),
+  };
+});
+
 // Provide test environment variables if not populated
 if (!process.env.EXPO_PUBLIC_SUPABASE_URL) {
   process.env.EXPO_PUBLIC_SUPABASE_URL = "https://oxafqrqtsfjlfwdzoujq.supabase.co";

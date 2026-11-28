@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { StyleSheet, View, Text, Switch, TouchableOpacity, Linking } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
 import { Screen, Card, AppButton, ConfirmModal } from "@/components/ui";
 import { colors, radius, spacing, typography } from "@/constants";
 import { useAuth } from "@/hooks/useAuth";
@@ -8,6 +9,7 @@ import { profileService } from "@/services/profileService";
 import { useDemoMode } from "@/features/demo/DemoContext";
 
 export default function ProfileScreen() {
+  const router = useRouter();
   const { user, profile, signOut } = useAuth();
   const [showDeleteModal, setShowDeleteModal] = useState<boolean>(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState<boolean>(false);
@@ -59,7 +61,20 @@ export default function ProfileScreen() {
       </View>
 
       <Card style={styles.sectionCard}>
-        <Text style={styles.sectionTitle}>Account</Text>
+        <View style={styles.accountHeaderRow}>
+          <Text style={styles.sectionTitleNoMargin}>Account</Text>
+          {!isDemoActive && (
+            <TouchableOpacity
+              onPress={() => router.push("/(app)/edit-profile")}
+              style={styles.editButton}
+              accessibilityRole="button"
+              accessibilityLabel="Edit profile settings"
+            >
+              <Ionicons name="create-outline" size={16} color={colors.primary} />
+              <Text style={styles.editButtonText}>Edit</Text>
+            </TouchableOpacity>
+          )}
+        </View>
         <View style={styles.row}>
           <Text style={styles.label}>Email</Text>
           <Text style={styles.value}>{displayEmail}</Text>
@@ -354,6 +369,24 @@ const styles = StyleSheet.create({
     fontWeight: typography.weights.bold,
     color: colors.push,
     letterSpacing: 0.5,
+  },
+  accountHeaderRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: spacing.md,
+  },
+  editButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 4,
+  },
+  editButtonText: {
+    fontSize: typography.sizes.sm,
+    fontWeight: typography.weights.semibold,
+    color: colors.primary,
   },
   sectionCard: {
     padding: spacing.base,

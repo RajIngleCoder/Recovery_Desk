@@ -106,10 +106,16 @@ export const recoveryService = {
   },
 
   /**
-   * Delete a metric entry by ID.
+   * Delete a metric entry by ID and clean up its corresponding recommendation.
    */
   async deleteDailyMetric(id: string): Promise<{ error?: string }> {
     try {
+      const { data: existing } = await supabase
+        .from("daily_metrics")
+        .select("user_id, date")
+        .eq("id", id)
+        .maybeSingle();
+
       const { error } = await supabase
         .from("daily_metrics")
         .delete()
@@ -117,6 +123,14 @@ export const recoveryService = {
 
       if (error) {
         return { error: error.message };
+      }
+
+      if (existing?.user_id && existing?.date) {
+        await supabase
+          .from("recommendations")
+          .delete()
+          .eq("user_id", existing.user_id)
+          .eq("date", existing.date);
       }
 
       return {};
@@ -128,7 +142,7 @@ export const recoveryService = {
   },
 
   /**
-   * Delete a metric entry by user ID and date.
+   * Delete a metric entry by user ID and date, along with its corresponding recommendation.
    */
   async deleteDailyMetricByDate(
     userId: string,
@@ -144,6 +158,12 @@ export const recoveryService = {
       if (error) {
         return { error: error.message };
       }
+
+      await supabase
+        .from("recommendations")
+        .delete()
+        .eq("user_id", userId)
+        .eq("date", date);
 
       return {};
     } catch (err) {

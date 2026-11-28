@@ -88,10 +88,17 @@ describe("Recovery Database Service Contracts", () => {
   });
 
   it("handles deleteDailyMetric returning error when delete fails", async () => {
-    jest.spyOn(supabase, "from").mockReturnValueOnce({
-      delete: jest.fn().mockReturnThis(),
-      eq: jest.fn().mockResolvedValueOnce({ error: { message: "Permission denied" } }),
-    } as any);
+    jest
+      .spyOn(supabase, "from")
+      .mockReturnValueOnce({
+        select: jest.fn().mockReturnThis(),
+        eq: jest.fn().mockReturnThis(),
+        maybeSingle: jest.fn().mockResolvedValueOnce({ data: { user_id: "user-123", date: "2026-09-21" }, error: null }),
+      } as any)
+      .mockReturnValueOnce({
+        delete: jest.fn().mockReturnThis(),
+        eq: jest.fn().mockResolvedValueOnce({ error: { message: "Permission denied" } }),
+      } as any);
 
     const result = await recoveryService.deleteDailyMetric("metric-1");
     expect(result.error).toBe("Permission denied");
@@ -123,16 +130,27 @@ describe("Recovery Database Service Contracts", () => {
     expect(result?.hrv).toBe(62);
   });
 
-  it("handles deleteDailyMetricByDate returning success", async () => {
-    jest.spyOn(supabase, "from").mockReturnValueOnce({
-      delete: jest.fn().mockReturnThis(),
-      eq: jest.fn().mockReturnValueOnce({
-        eq: jest.fn().mockResolvedValueOnce({ error: null }),
-      }),
-    } as any);
+  it("handles deleteDailyMetricByDate returning success and cleaning up recommendation", async () => {
+    const recEqSecond = jest.fn().mockResolvedValueOnce({ error: null });
+    const recEqFirst = jest.fn().mockReturnValueOnce({ eq: recEqSecond });
+    const recDelete = jest.fn().mockReturnValueOnce({ eq: recEqFirst });
+
+    const fromSpy = jest
+      .spyOn(supabase, "from")
+      .mockReturnValueOnce({
+        delete: jest.fn().mockReturnThis(),
+        eq: jest.fn().mockReturnValueOnce({
+          eq: jest.fn().mockResolvedValueOnce({ error: null }),
+        }),
+      } as any)
+      .mockReturnValueOnce({
+        delete: recDelete,
+      } as any);
 
     const result = await recoveryService.deleteDailyMetricByDate("user-123", "2026-09-21");
     expect(result.error).toBeUndefined();
+    expect(fromSpy).toHaveBeenCalledWith("daily_metrics");
+    expect(fromSpy).toHaveBeenCalledWith("recommendations");
   });
 
   it("verifies typed contracts for RecommendationRow", () => {

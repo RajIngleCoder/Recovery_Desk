@@ -6,6 +6,7 @@ import React, {
   useCallback,
   ReactNode,
 } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { ProfileRow } from "@/types/database";
@@ -151,6 +152,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await authService.signOut();
     } finally {
+      await AsyncStorage.multiRemove([
+        "@recovery_desk:demo_mode",
+        "@recovery_desk:demo_scenario",
+      ]).catch(() => {});
       setSession(null);
       setUser(null);
       setProfile(null);
