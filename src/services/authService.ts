@@ -86,7 +86,10 @@ export const authService = {
 
   async resetPassword(email: string): Promise<{ error?: string }> {
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase());
+      const { error } = await supabase.auth.resetPasswordForEmail(
+        email.trim().toLowerCase(),
+        { redirectTo: "recoverydesk://reset-password" }
+      );
       if (error) {
         return { error: formatAuthError(error) };
       }

@@ -2,12 +2,14 @@ import React, {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   useCallback,
   ReactNode,
 } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Session, User } from "@supabase/supabase-js";
+import { useRouter } from "expo-router";
 import { supabase } from "@/lib/supabase";
 import { ProfileRow } from "@/types/database";
 import { profileService } from "@/services/profileService";
@@ -43,6 +45,8 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const router = useRouter();
+  const hasHandledRecovery = useRef(false);
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<ProfileRow | null>(null);
@@ -104,6 +108,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setIsProfileLoaded(false);
       }
       setIsLoading(false);
+
+      // When the user opens the password-reset magic link, Supabase
+      // fires PASSWORD_RECOVERY.  Navigate to the Set New Password screen.
+      if (event === "PASSWORD_RECOVERY" && !hasHandledRecovery.current) {
+        hasHandledRecovery.current = true;
+        router.replace("/(auth)/reset-password" as any);
+      }
     });
 
     return () => {
