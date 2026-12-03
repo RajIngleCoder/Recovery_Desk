@@ -46,6 +46,27 @@ describe("parseAuthCallbackUrl", () => {
     });
   });
 
+  it("parses Expo Go exp:// recovery URLs with hash tokens or PKCE code", () => {
+    expect(
+      parseAuthCallbackUrl(
+        "exp://192.168.1.5:8081/--/reset-password#access_token=exp_tok&refresh_token=exp_ref&type=recovery"
+      )
+    ).toEqual({
+      kind: "session",
+      accessToken: "exp_tok",
+      refreshToken: "exp_ref",
+      isRecovery: true,
+    });
+
+    expect(
+      parseAuthCallbackUrl("exp://abc123.exp.direct/--/reset-password?code=exp_code")
+    ).toEqual({
+      kind: "code",
+      code: "exp_code",
+      isRecovery: true,
+    });
+  });
+
   it("returns raw error description for non-expiry errors", () => {
     const url = "recoverydesk://reset-password#error=server_error&error_description=Something+failed";
     expect(parseAuthCallbackUrl(url)).toEqual({

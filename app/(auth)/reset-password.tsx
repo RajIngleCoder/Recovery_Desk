@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { StyleSheet, View, Text, TouchableOpacity } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { Screen, Card, AppButton, AppTextInput } from "@/components/ui";
+import { Screen, Card, AppButton, AppTextInput, LoadingState } from "@/components/ui";
 import { PasswordStrengthChecklist } from "@/components/auth/PasswordStrengthChecklist";
 import { colors, spacing, typography } from "@/constants";
 import { checkPasswordStrength } from "@/lib/validation";
@@ -19,6 +19,7 @@ export default function ResetPasswordScreen() {
   const router = useRouter();
   const {
     session,
+    isVerifyingRecovery,
     recoveryError,
     clearRecoveryError,
     completePasswordRecovery,
@@ -65,6 +66,15 @@ export default function ResetPasswordScreen() {
     }, 2200);
     return () => clearTimeout(timer);
   }, [success, completePasswordRecovery, router]);
+
+  if (isVerifyingRecovery) {
+    return (
+      <LoadingState
+        message="Verifying reset link..."
+        style={{ backgroundColor: colors.background }}
+      />
+    );
+  }
 
   if (!success && (recoveryError || !session)) {
     return (

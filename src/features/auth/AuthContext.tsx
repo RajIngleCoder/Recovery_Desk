@@ -37,6 +37,7 @@ interface AuthContextValue {
   isLoading: boolean;
   isProfileLoaded: boolean;
   isPasswordRecovery: boolean;
+  isVerifyingRecovery: boolean;
   recoveryError: string | null;
   profileError: string | null;
   signIn: (email: string, pass: string) => Promise<SignInResult>;
@@ -61,6 +62,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isProfileLoaded, setIsProfileLoaded] = useState<boolean>(false);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(false);
+  const [isVerifyingRecovery, setIsVerifyingRecovery] = useState<boolean>(false);
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
 
@@ -99,13 +101,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (parsed.isRecovery) {
         setIsPasswordRecovery(true);
+        setIsVerifyingRecovery(true);
         await AsyncStorage.setItem(PENDING_RECOVERY_KEY, "1").catch(() => {});
       }
       setRecoveryError(null);
 
       try {
         if (parsed.kind === "session") {
-          const { error } = await supabase.auth.setSession({
+          const { data, error } = await supabase.auth.setSession({
             access_token: parsed.accessToken,
             refresh_token: parsed.refreshToken,
           });
@@ -113,16 +116,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setIsPasswordRecovery(false);
             await AsyncStorage.removeItem(PENDING_RECOVERY_KEY).catch(() => {});
             setRecoveryError(error.message);
+          } else if (data?.session) {
+            setSession(data.session);
+            setUser(data.session.user ?? null);
           }
         } else if (parsed.kind === "code") {
-          const { error } = await supabase.auth.exchangeCodeForSession(parsed.code);
+          const { data, error } = await supabase.auth.exchangeCodeForSession(parsed.code);
           if (error) {
             setIsPasswordRecovery(false);
             await AsyncStorage.removeItem(PENDING_RECOVERY_KEY).catch(() => {});
             setRecoveryError(error.message);
+          } else if (data?.session) {
+            setSession(data.session);
+            setUser(data.session.user ?? null);
           }
         } else if (parsed.kind === "token_hash") {
-          const { error } = await supabase.auth.verifyOtp({
+          const { data, error } = await supabase.auth.verifyOtp({
             token_hash: parsed.tokenHash,
             type: parsed.type,
           });
@@ -130,12 +139,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setIsPasswordRecovery(false);
             await AsyncStorage.removeItem(PENDING_RECOVERY_KEY).catch(() => {});
             setRecoveryError(error.message);
+          } else if (data?.session) {
+            setSession(data.session);
+            setUser(data.session.user ?? null);
           }
         }
       } catch (err: any) {
         setIsPasswordRecovery(false);
         await AsyncStorage.removeItem(PENDING_RECOVERY_KEY).catch(() => {});
         setRecoveryError(err?.message || "Unable to verify password reset link.");
+      } finally {
+        setIsVerifyingRecovery(false);
       }
 
       if (parsed.isRecovery) {
@@ -297,6 +311,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isLoading,
         isProfileLoaded,
         isPasswordRecovery,
+        isVerifyingRecovery,
         recoveryError,
         profileError,
         signIn,

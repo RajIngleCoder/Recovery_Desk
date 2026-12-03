@@ -17,6 +17,13 @@ jest.mock("expo-secure-store", () => {
   };
 });
 
+// Mock expo-linking for Node/Jest unit test environment
+jest.mock("expo-linking", () => ({
+  createURL: jest.fn((path: string) => `recoverydesk://${path}`),
+  getInitialURL: jest.fn(async () => null),
+  addEventListener: jest.fn(() => ({ remove: jest.fn() })),
+}));
+
 // Provide test environment variables if not populated
 if (!process.env.EXPO_PUBLIC_SUPABASE_URL) {
   process.env.EXPO_PUBLIC_SUPABASE_URL = "https://oxafqrqtsfjlfwdzoujq.supabase.co";

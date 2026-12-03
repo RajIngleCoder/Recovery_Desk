@@ -1,6 +1,19 @@
+import * as Linking from "expo-linking";
 import { supabase } from "@/lib/supabase";
 import { Session, User } from "@supabase/supabase-js";
 import { formatAuthError } from "@/lib/validation";
+
+export function getResetPasswordRedirectUrl(): string {
+  try {
+    const url = Linking.createURL("reset-password");
+    if (url && (url.startsWith("recoverydesk://") || url.startsWith("exp://"))) {
+      return url;
+    }
+  } catch {
+    // Fallback to custom app scheme outside Expo runtime
+  }
+  return "recoverydesk://reset-password";
+}
 
 export interface AuthResponse {
   user: User | null;
@@ -88,7 +101,7 @@ export const authService = {
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(
         email.trim().toLowerCase(),
-        { redirectTo: "recoverydesk://reset-password" }
+        { redirectTo: getResetPasswordRedirectUrl() }
       );
       if (error) {
         return { error: formatAuthError(error) };
