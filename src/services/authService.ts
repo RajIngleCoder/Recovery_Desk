@@ -100,4 +100,57 @@ export const authService = {
       };
     }
   },
+
+  async updatePassword(newPassword: string): Promise<{ error?: string }> {
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) {
+        if (
+          error.message
+            .toLowerCase()
+            .includes("should be different from the old password")
+        ) {
+          return {
+            error: "Your new password must be different from your current password.",
+          };
+        }
+        return { error: formatAuthError(error) };
+      }
+      return {};
+    } catch (err) {
+      return { error: formatAuthError(err) };
+    }
+  },
+
+  async changePassword(
+    email: string,
+    currentPassword: string,
+    newPassword: string
+  ): Promise<{ error?: string }> {
+    if (!email) {
+      return { error: "Unable to verify account email." };
+    }
+    if (currentPassword === newPassword) {
+      return { error: "Your new password must be different from your current password." };
+    }
+
+    try {
+      const { error: verifyError } = await supabase.auth.signInWithPassword({
+        email: email.trim().toLowerCase(),
+        password: currentPassword,
+      });
+
+      if (verifyError) {
+        const lower = verifyError.message.toLowerCase();
+        if (lower.includes("invalid login credentials")) {
+          return { error: "Current password is incorrect." };
+        }
+        return { error: formatAuthError(verifyError) };
+      }
+
+      return this.updatePassword(newPassword);
+    } catch (err) {
+      return { error: formatAuthError(err) };
+    }
+  },
 };

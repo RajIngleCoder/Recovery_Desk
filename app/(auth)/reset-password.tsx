@@ -1,23 +1,29 @@
 import React, { useState, useEffect } from "react";
-import { StyleSheet, View, Text } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { Screen, Card, AppButton, AppTextInput } from "@/components/ui";
-import { colors, spacing, typography } from "@/constants";
-import { supabase } from "@/lib/supabase";
-import { checkPasswordStrength } from "@/lib/validation";
+import { StyleSheet, View, Text, TouchableOpacity } from "react-native";
+import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { Screen, Card, AppButton, AppTextInput } from "@/components/ui";
+import { PasswordStrengthChecklist } from "@/components/auth/PasswordStrengthChecklist";
+import { colors, spacing, typography } from "@/constants";
+import { checkPasswordStrength } from "@/lib/validation";
+import { authService } from "@/services/authService";
+import { useAuth } from "@/features/auth/AuthContext";
 
 /**
  * Deep-link target for password reset.
- * Supabase sends the user here via recoverydesk://reset-password
- * after they click the email link.  By the time this screen mounts
- * the Supabase client has already exchanged the magic-link token
- * for a session (handled by onAuthStateChange PASSWORD_RECOVERY event),
- * so we simply call updateUser({ password }) to finalise the reset.
+ * Supabase redirects here via recoverydesk://reset-password after
+ * verifying the email link. AuthProvider locks routing here until the
+ * user sets a new password or explicitly cancels and signs out.
  */
 export default function ResetPasswordScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ token_ready?: string }>();
+  const {
+    session,
+    recoveryError,
+    clearRecoveryError,
+    completePasswordRecovery,
+    signOut,
+  } = useAuth();
 
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -28,7 +34,7 @@ export default function ResetPasswordScreen() {
   const strength = checkPasswordStrength(password);
   const passwordsMatch = password === confirmPassword;
   const canSubmit =
-    strength.isValid && passwordsMatch && confirmPassword.length > 0;
+    Boolean(session) && strength.isValid && passwordsMatch && confirmPassword.length > 0;
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
@@ -36,59 +42,69 @@ export default function ResetPasswordScreen() {
     setLoading(true);
     setErrorMessage(null);
 
-    try {
-      const { error } = await supabase.auth.updateUser({ password });
-
-      if (error) {
-        // Supabase returns this when the new password matches the old one
-        if (
-          error.message
-            .toLowerCase()
-            .includes("should be different from the old password")
-        ) {
-          setErrorMessage(
-            "Your new password must be different from your current password."
-          );
-        } else {
-          setErrorMessage(error.message);
-        }
-      } else {
-        setSuccess(true);
-      }
-    } catch (err: any) {
-      setErrorMessage(
-        err?.message || "Something went wrong. Please try again."
-      );
-    } finally {
-      setLoading(false);
+    const res = await authService.updatePassword(password);
+    if (res.error) {
+      setErrorMessage(res.error);
+    } else {
+      setSuccess(true);
     }
+    setLoading(false);
   };
 
-  // After successful reset, navigate back to sign-in after a short delay
+  const handleCancelReset = async () => {
+    clearRecoveryError();
+    await signOut();
+    router.replace("/(auth)/sign-in" as any);
+  };
+
   useEffect(() => {
-    if (success) {
-      const timer = setTimeout(() => {
-        router.replace("/(auth)/sign-in" as any);
-      }, 2500);
-      return () => clearTimeout(timer);
-    }
-  }, [success, router]);
+    if (!success) return;
+    const timer = setTimeout(async () => {
+      await completePasswordRecovery();
+      router.replace("/(auth)/sign-in" as any);
+    }, 2200);
+    return () => clearTimeout(timer);
+  }, [success, completePasswordRecovery, router]);
+
+  if (!success && (recoveryError || !session)) {
+    return (
+      <Screen scroll>
+        <Card style={styles.card}>
+          <Text style={styles.title}>Reset link unavailable</Text>
+          <Text style={styles.subtitle}>
+            {recoveryError ||
+              "This password reset link is missing, invalid, or has expired. Please request a new reset email."}
+          </Text>
+          <AppButton
+            title="Request new reset link"
+            onPress={() => {
+              clearRecoveryError();
+              router.replace("/(auth)/forgot-password" as any);
+            }}
+            style={styles.button}
+          />
+          <TouchableOpacity
+            onPress={handleCancelReset}
+            style={styles.backLink}
+            accessibilityRole="button"
+          >
+            <Text style={styles.backLinkText}>Back to sign in</Text>
+          </TouchableOpacity>
+        </Card>
+      </Screen>
+    );
+  }
 
   if (success) {
     return (
       <Screen scroll>
         <Card style={styles.card}>
           <View style={styles.successIcon}>
-            <Ionicons
-              name="checkmark-circle"
-              size={48}
-              color={colors.success}
-            />
+            <Ionicons name="checkmark-circle" size={48} color={colors.success} />
           </View>
           <Text style={styles.successTitle}>Password updated!</Text>
           <Text style={styles.successSubtitle}>
-            Your password has been reset successfully. Redirecting you to sign
-            in…
+            Your password has been reset successfully. Redirecting you to sign in…
           </Text>
         </Card>
       </Screen>
@@ -120,33 +136,11 @@ export default function ResetPasswordScreen() {
           }}
         />
 
-        {password.length > 0 && (
-          <View style={styles.criteriaContainer}>
-            <Text style={styles.criteriaTitle}>Password requirements:</Text>
-            {([
-              { met: strength.hasMinLength, text: "At least 8 characters" },
-              { met: strength.hasLetter, text: "At least one letter" },
-              { met: strength.hasNumber, text: "At least one number" },
-              { met: strength.hasSymbol, text: "At least one special symbol" },
-            ] as const).map((item, i) => (
-              <View key={i} style={styles.criteriaRow}>
-                <Ionicons
-                  name={item.met ? "checkmark-circle" : "ellipse-outline"}
-                  size={16}
-                  color={item.met ? colors.push : colors.textMuted}
-                />
-                <Text
-                  style={[
-                    styles.criteriaText,
-                    item.met && styles.criteriaTextMet,
-                  ]}
-                >
-                  {item.text}
-                </Text>
-              </View>
-            ))}
-          </View>
-        )}
+        <PasswordStrengthChecklist
+          password={password}
+          confirmPassword={confirmPassword}
+          strength={strength}
+        />
 
         <AppTextInput
           label="Confirm new password"
@@ -159,38 +153,6 @@ export default function ResetPasswordScreen() {
           }}
         />
 
-        {confirmPassword.length > 0 && (
-          <View style={styles.matchRow}>
-            <Ionicons
-              name={
-                passwordsMatch && strength.isValid
-                  ? "checkmark-circle"
-                  : "close-circle"
-              }
-              size={16}
-              color={
-                passwordsMatch && strength.isValid
-                  ? colors.push
-                  : colors.error
-              }
-            />
-            <Text
-              style={[
-                styles.matchText,
-                passwordsMatch && strength.isValid
-                  ? styles.matchTextOk
-                  : styles.matchTextBad,
-              ]}
-            >
-              {passwordsMatch && strength.isValid
-                ? "Passwords match"
-                : !passwordsMatch
-                ? "Passwords do not match"
-                : "Complete all password requirements above"}
-            </Text>
-          </View>
-        )}
-
         <AppButton
           title="Reset password"
           onPress={handleSubmit}
@@ -198,6 +160,15 @@ export default function ResetPasswordScreen() {
           disabled={!canSubmit}
           style={styles.button}
         />
+
+        <TouchableOpacity
+          onPress={handleCancelReset}
+          disabled={loading}
+          style={styles.backLink}
+          accessibilityRole="button"
+        >
+          <Text style={styles.backLinkText}>Cancel & Return to Sign In</Text>
+        </TouchableOpacity>
       </Card>
     </Screen>
   );
@@ -232,45 +203,6 @@ const styles = StyleSheet.create({
     color: colors.error,
     fontSize: typography.sizes.sm,
   },
-  criteriaContainer: {
-    marginBottom: spacing.base,
-    paddingHorizontal: spacing.xs,
-  },
-  criteriaTitle: {
-    fontSize: typography.sizes.xs,
-    color: colors.textMuted,
-    marginBottom: spacing.xs,
-    fontWeight: typography.weights.medium,
-  },
-  criteriaRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
-    marginBottom: 4,
-  },
-  criteriaText: {
-    fontSize: typography.sizes.xs,
-    color: colors.textMuted,
-  },
-  criteriaTextMet: {
-    color: colors.push,
-  },
-  matchRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
-    marginTop: spacing.xxs,
-    marginBottom: spacing.xs,
-  },
-  matchText: {
-    fontSize: typography.sizes.xs,
-  },
-  matchTextOk: {
-    color: colors.push,
-  },
-  matchTextBad: {
-    color: colors.error,
-  },
   button: {
     marginTop: spacing.md,
   },
@@ -290,5 +222,15 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginTop: spacing.xs,
     lineHeight: typography.sizes.sm * 1.5,
+  },
+  backLink: {
+    alignItems: "center",
+    marginTop: spacing.base,
+    paddingVertical: spacing.xs,
+  },
+  backLinkText: {
+    color: colors.primary,
+    fontSize: typography.sizes.sm,
+    fontWeight: typography.weights.medium,
   },
 });

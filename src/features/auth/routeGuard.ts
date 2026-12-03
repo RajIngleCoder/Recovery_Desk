@@ -3,7 +3,9 @@ export interface RouteGuardState {
   hasSession: boolean;
   isProfileLoaded?: boolean;
   onboardingCompleted: boolean;
+  isPasswordRecovery?: boolean;
   currentSegment: string; // e.g. "(auth)", "(onboarding)", "(app)", or empty
+  currentScreen?: string; // e.g. "sign-in", "reset-password", etc.
 }
 
 /**
@@ -21,6 +23,14 @@ export function getRouteRedirect(state: RouteGuardState): string | null {
   if (!state.hasSession) {
     if (!inAuthGroup) {
       return "/(auth)/sign-in";
+    }
+    return null;
+  }
+
+  // Keep user locked on the Set New Password screen until recovery completes or signs out
+  if (state.isPasswordRecovery) {
+    if (!inAuthGroup || state.currentScreen !== "reset-password") {
+      return "/(auth)/reset-password";
     }
     return null;
   }

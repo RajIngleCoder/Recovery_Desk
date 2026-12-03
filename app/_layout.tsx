@@ -14,7 +14,7 @@ import { getRouteRedirect } from "@/features/auth/routeGuard";
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function RouteGuard({ children }: { children: React.ReactNode }) {
-  const { session, profile, isLoading, isProfileLoaded } = useAuth();
+  const { session, profile, isLoading, isProfileLoaded, isPasswordRecovery } = useAuth();
   const segments = useSegments();
   const router = useRouter();
 
@@ -26,18 +26,21 @@ function RouteGuard({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const currentSegment = segments[0] || "";
+    const currentScreen = (segments[1] as string | undefined) || "";
     const redirectTarget = getRouteRedirect({
       isLoading,
       hasSession: Boolean(session),
       isProfileLoaded: !session || isProfileLoaded,
       onboardingCompleted: Boolean(profile?.onboarding_completed),
+      isPasswordRecovery,
       currentSegment,
+      currentScreen,
     });
 
     if (redirectTarget) {
       router.replace(redirectTarget as any);
     }
-  }, [session, profile, isLoading, isProfileLoaded, segments, router]);
+  }, [session, profile, isLoading, isProfileLoaded, isPasswordRecovery, segments, router]);
 
   if (isLoading) {
     return (

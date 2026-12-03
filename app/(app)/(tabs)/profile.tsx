@@ -87,10 +87,24 @@ export default function ProfileScreen() {
           <Text style={styles.label}>Goal</Text>
           <Text style={styles.value}>{displayGoal}</Text>
         </View>
-        <View style={[styles.row, styles.noBorder]}>
+        <View style={[styles.row, isDemoActive && styles.noBorder]}>
           <Text style={styles.label}>Sleep Target</Text>
           <Text style={styles.value}>{displaySleep}</Text>
         </View>
+        {!isDemoActive && (
+          <TouchableOpacity
+            style={[styles.legalRow, styles.noBorder]}
+            onPress={() => router.push("/(app)/change-password")}
+            accessibilityRole="button"
+            accessibilityLabel="Change account password"
+          >
+            <View style={styles.legalLabelRow}>
+              <Ionicons name="lock-closed-outline" size={18} color={colors.textSecondary} />
+              <Text style={styles.legalLabel}>Change Password</Text>
+            </View>
+            <Ionicons name="chevron-forward-outline" size={16} color={colors.textMuted} />
+          </TouchableOpacity>
+        )}
       </Card>
       {__DEV__ && (
         <Card style={styles.sectionCard}>

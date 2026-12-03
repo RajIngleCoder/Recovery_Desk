@@ -116,4 +116,57 @@ describe("Route Guard Protection Rules", () => {
       expect(redirect).toBeNull();
     });
   });
+
+  describe("Password recovery state (isPasswordRecovery: true)", () => {
+    it("keeps user on reset-password even when session and onboarding are active", () => {
+      const redirect = getRouteRedirect({
+        isLoading: false,
+        hasSession: true,
+        isProfileLoaded: true,
+        onboardingCompleted: true,
+        isPasswordRecovery: true,
+        currentSegment: "(auth)",
+        currentScreen: "reset-password",
+      });
+      expect(redirect).toBeNull();
+    });
+
+    it("redirects to /(auth)/reset-password when recovery session lands on sign-in or forgot-password", () => {
+      expect(
+        getRouteRedirect({
+          isLoading: false,
+          hasSession: true,
+          isProfileLoaded: true,
+          onboardingCompleted: true,
+          isPasswordRecovery: true,
+          currentSegment: "(auth)",
+          currentScreen: "sign-in",
+        })
+      ).toBe("/(auth)/reset-password");
+
+      expect(
+        getRouteRedirect({
+          isLoading: false,
+          hasSession: true,
+          isProfileLoaded: true,
+          onboardingCompleted: true,
+          isPasswordRecovery: true,
+          currentSegment: "(auth)",
+          currentScreen: "forgot-password",
+        })
+      ).toBe("/(auth)/reset-password");
+    });
+
+    it("redirects to /(auth)/reset-password if recovery session exists outside (auth)", () => {
+      const redirect = getRouteRedirect({
+        isLoading: false,
+        hasSession: true,
+        isProfileLoaded: true,
+        onboardingCompleted: true,
+        isPasswordRecovery: true,
+        currentSegment: "(app)",
+      });
+      expect(redirect).toBe("/(auth)/reset-password");
+    });
+  });
 });

@@ -8,12 +8,14 @@ import React, {
   ReactNode,
 } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Linking from "expo-linking";
 import { Session, User } from "@supabase/supabase-js";
 import { useRouter } from "expo-router";
 import { supabase } from "@/lib/supabase";
 import { ProfileRow } from "@/types/database";
 import { profileService } from "@/services/profileService";
-import { authService, AuthResponse } from "@/services/authService";
+import { authService } from "@/services/authService";
+import { parseAuthCallbackUrl } from "./authDeepLink";
 
 export interface SignUpResult {
   user: User | null;
@@ -34,24 +36,32 @@ interface AuthContextValue {
   profile: ProfileRow | null;
   isLoading: boolean;
   isProfileLoaded: boolean;
+  isPasswordRecovery: boolean;
+  recoveryError: string | null;
   profileError: string | null;
   signIn: (email: string, pass: string) => Promise<SignInResult>;
   signUp: (email: string, pass: string, displayName?: string) => Promise<SignUpResult>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<{ error?: string }>;
+  completePasswordRecovery: () => Promise<void>;
+  clearRecoveryError: () => void;
   refreshProfile: () => Promise<void>;
 }
+
+const PENDING_RECOVERY_KEY = "@recovery_desk:pending_password_recovery";
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const hasHandledRecovery = useRef(false);
+  const lastHandledUrlRef = useRef<string | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<ProfileRow | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isProfileLoaded, setIsProfileLoaded] = useState<boolean>(false);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(false);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
 
   const loadProfile = useCallback(async (userId: string) => {
@@ -72,28 +82,110 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [user?.id, loadProfile]);
 
+  const handleIncomingUrl = useCallback(
+    async (url: string | null) => {
+      if (!url || lastHandledUrlRef.current === url) return;
+      const parsed = parseAuthCallbackUrl(url);
+      if (parsed.kind === "none") return;
+
+      lastHandledUrlRef.current = url;
+
+      if (parsed.kind === "error") {
+        setIsPasswordRecovery(false);
+        setRecoveryError(parsed.message);
+        router.replace("/(auth)/reset-password" as any);
+        return;
+      }
+
+      if (parsed.isRecovery) {
+        setIsPasswordRecovery(true);
+        await AsyncStorage.setItem(PENDING_RECOVERY_KEY, "1").catch(() => {});
+      }
+      setRecoveryError(null);
+
+      try {
+        if (parsed.kind === "session") {
+          const { error } = await supabase.auth.setSession({
+            access_token: parsed.accessToken,
+            refresh_token: parsed.refreshToken,
+          });
+          if (error) {
+            setIsPasswordRecovery(false);
+            await AsyncStorage.removeItem(PENDING_RECOVERY_KEY).catch(() => {});
+            setRecoveryError(error.message);
+          }
+        } else if (parsed.kind === "code") {
+          const { error } = await supabase.auth.exchangeCodeForSession(parsed.code);
+          if (error) {
+            setIsPasswordRecovery(false);
+            await AsyncStorage.removeItem(PENDING_RECOVERY_KEY).catch(() => {});
+            setRecoveryError(error.message);
+          }
+        } else if (parsed.kind === "token_hash") {
+          const { error } = await supabase.auth.verifyOtp({
+            token_hash: parsed.tokenHash,
+            type: parsed.type,
+          });
+          if (error) {
+            setIsPasswordRecovery(false);
+            await AsyncStorage.removeItem(PENDING_RECOVERY_KEY).catch(() => {});
+            setRecoveryError(error.message);
+          }
+        }
+      } catch (err: any) {
+        setIsPasswordRecovery(false);
+        await AsyncStorage.removeItem(PENDING_RECOVERY_KEY).catch(() => {});
+        setRecoveryError(err?.message || "Unable to verify password reset link.");
+      }
+
+      if (parsed.isRecovery) {
+        router.replace("/(auth)/reset-password" as any);
+      }
+    },
+    [router]
+  );
+
   useEffect(() => {
     let isMounted = true;
 
-    // 1. Initial session load
-    authService
-      .getSession()
-      .then(async (initialSession) => {
+    // 1. Check for cold-start auth deep link, then load initial session
+    const initAuth = async () => {
+      try {
+        const initialUrl = await Linking.getInitialURL();
+        if (isMounted && initialUrl) {
+          await handleIncomingUrl(initialUrl);
+        }
+
+        const initialSession = await authService.getSession();
         if (!isMounted) return;
+
+        const pendingRecovery = await AsyncStorage.getItem(PENDING_RECOVERY_KEY).catch(() => null);
+        if (initialSession && pendingRecovery === "1") {
+          setIsPasswordRecovery(true);
+        } else if (!initialSession && pendingRecovery === "1") {
+          await AsyncStorage.removeItem(PENDING_RECOVERY_KEY).catch(() => {});
+        }
+
         setSession(initialSession);
         setUser(initialSession?.user ?? null);
         if (initialSession?.user) {
           await loadProfile(initialSession.user.id);
         }
-      })
-      .catch((err) => {
+      } catch (err) {
         console.warn("[AuthProvider] Initial session fetch failed:", err);
-      })
-      .finally(() => {
+      } finally {
         if (isMounted) setIsLoading(false);
-      });
+      }
+    };
 
-    // 2. Real-time auth subscription
+    void initAuth();
+
+    // 2. Listen for warm-start deep links while app is open/backgrounded
+    const urlSubscription = Linking.addEventListener("url", ({ url }) => {
+      void handleIncomingUrl(url);
+    });
+
+    // 3. Real-time auth subscription
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange(async (event, newSession) => {
@@ -109,19 +201,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       setIsLoading(false);
 
-      // When the user opens the password-reset magic link, Supabase
-      // fires PASSWORD_RECOVERY.  Navigate to the Set New Password screen.
-      if (event === "PASSWORD_RECOVERY" && !hasHandledRecovery.current) {
-        hasHandledRecovery.current = true;
+      if (event === "PASSWORD_RECOVERY") {
+        setIsPasswordRecovery(true);
+        setRecoveryError(null);
+        await AsyncStorage.setItem(PENDING_RECOVERY_KEY, "1").catch(() => {});
         router.replace("/(auth)/reset-password" as any);
+      } else if (event === "SIGNED_OUT") {
+        setIsPasswordRecovery(false);
+        await AsyncStorage.removeItem(PENDING_RECOVERY_KEY).catch(() => {});
       }
     });
 
     return () => {
       isMounted = false;
+      urlSubscription.remove();
       subscription.unsubscribe();
     };
-  }, [loadProfile]);
+  }, [loadProfile, handleIncomingUrl, router]);
 
   const signIn = async (email: string, pass: string): Promise<SignInResult> => {
     const result = await authService.signIn(email, pass);
@@ -159,25 +255,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   };
 
-  const signOut = async () => {
+  const signOut = useCallback(async () => {
     try {
       await authService.signOut();
     } finally {
       await AsyncStorage.multiRemove([
         "@recovery_desk:demo_mode",
         "@recovery_desk:demo_scenario",
+        PENDING_RECOVERY_KEY,
       ]).catch(() => {});
+      setIsPasswordRecovery(false);
+      setRecoveryError(null);
       setSession(null);
       setUser(null);
       setProfile(null);
       setIsProfileLoaded(false);
       setProfileError(null);
     }
-  };
+  }, []);
 
   const resetPassword = async (email: string) => {
     return authService.resetPassword(email);
   };
+
+  const completePasswordRecovery = useCallback(async () => {
+    setIsPasswordRecovery(false);
+    setRecoveryError(null);
+    await signOut();
+  }, [signOut]);
+
+  const clearRecoveryError = useCallback(() => {
+    setRecoveryError(null);
+  }, []);
 
   return (
     <AuthContext.Provider
@@ -187,11 +296,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         profile,
         isLoading,
         isProfileLoaded,
+        isPasswordRecovery,
+        recoveryError,
         profileError,
         signIn,
         signUp,
         signOut,
         resetPassword,
+        completePasswordRecovery,
+        clearRecoveryError,
         refreshProfile,
       }}
     >
