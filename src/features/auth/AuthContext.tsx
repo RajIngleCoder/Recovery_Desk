@@ -15,6 +15,7 @@ import { supabase } from "@/lib/supabase";
 import { ProfileRow } from "@/types/database";
 import { profileService } from "@/services/profileService";
 import { authService } from "@/services/authService";
+import { notificationService } from "@/services/notifications";
 import { parseAuthCallbackUrl } from "./authDeepLink";
 
 export interface SignUpResult {
@@ -278,6 +279,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         "@recovery_desk:demo_scenario",
         PENDING_RECOVERY_KEY,
       ]).catch(() => {});
+      await notificationService.clearOnSignOut().catch(() => {});
       setIsPasswordRecovery(false);
       setRecoveryError(null);
       setSession(null);

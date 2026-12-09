@@ -24,6 +24,20 @@ jest.mock("expo-linking", () => ({
   addEventListener: jest.fn(() => ({ remove: jest.fn() })),
 }));
 
+// Mock expo-notifications for Node/Jest unit test environment
+jest.mock("expo-notifications", () => ({
+  SchedulableTriggerInputTypes: { DATE: "date" },
+  AndroidImportance: { DEFAULT: 3 },
+  setNotificationHandler: jest.fn(),
+  setNotificationChannelAsync: jest.fn(async () => null),
+  getPermissionsAsync: jest.fn(async () => ({ status: "granted", canAskAgain: true })),
+  requestPermissionsAsync: jest.fn(async () => ({ status: "granted", canAskAgain: true })),
+  scheduleNotificationAsync: jest.fn(async () => "mock-notif-id"),
+  cancelAllScheduledNotificationsAsync: jest.fn(async () => undefined),
+  getLastNotificationResponseAsync: jest.fn(async () => null),
+  addNotificationResponseReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
+}));
+
 // Provide test environment variables if not populated
 if (!process.env.EXPO_PUBLIC_SUPABASE_URL) {
   process.env.EXPO_PUBLIC_SUPABASE_URL = "https://oxafqrqtsfjlfwdzoujq.supabase.co";

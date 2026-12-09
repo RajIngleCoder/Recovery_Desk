@@ -9,3 +9,4 @@ export * from "./ErrorState";
 
 export * from "./BrandLogo";
 export * from "./ConfirmModal";
+export * from "./NotificationPermissionModal";

@@ -13,6 +13,7 @@ import { useRouter, useLocalSearchParams, useNavigation } from "expo-router";
 import { Screen, Card, AppButton, LoadingState, ConfirmModal } from "@/components/ui";
 import { colors, spacing, typography } from "@/constants";
 import { useCheckInForm } from "@/hooks/useCheckInForm";
+import { notificationService } from "@/services/notifications";
 import { formatDisplayDate } from "@/lib/date";
 import {
   SleepSection,
@@ -26,7 +27,11 @@ import {
 
 export default function CheckInScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ date?: string; id?: string }>();
+  const params = useLocalSearchParams<{
+    date?: string;
+    id?: string;
+    fromNotification?: string;
+  }>();
 
   const {
     selectedDate,
@@ -76,19 +81,23 @@ export default function CheckInScreen() {
   const isBypassingGuardRef = useRef<boolean>(false);
   const pendingActionRef = useRef<any>(null);
 
-  // 1. Catch React Navigation transitions (iOS edge swipe, navigation actions)
+  // 1. Catch React Navigation transitions (iOS edge swipe, navigation actions, Cancel)
   useEffect(() => {
     const unsubscribe = navigation.addListener("beforeRemove", (e) => {
-      if (isBypassingGuardRef.current || !isDirty || saveSuccess) {
+      if (!isBypassingGuardRef.current && isDirty && !saveSuccess) {
+        e.preventDefault();
+        pendingActionRef.current = e.data.action;
+        setShowDiscardModal(true);
         return;
       }
-      e.preventDefault();
-      pendingActionRef.current = e.data.action;
-      setShowDiscardModal(true);
+
+      if (!saveSuccess && params.fromNotification === "1") {
+        void notificationService.markSkippedFromNotification(todayDate);
+      }
     });
 
     return unsubscribe;
-  }, [navigation, isDirty, saveSuccess]);
+  }, [navigation, isDirty, saveSuccess, params.fromNotification, todayDate]);
 
   // 2. Catch Android hardware back button & system gesture back
   useEffect(() => {

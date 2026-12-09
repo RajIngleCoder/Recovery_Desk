@@ -14,12 +14,18 @@ import {
   RecoveryStatusCard,
   RecoveryFactors,
   BaselineLearningBanner,
+  MorningReminderOptInCard,
+  CheckInSnoozeCard,
 } from "@/components/recovery";
 import { colors, spacing, typography } from "@/constants";
 import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode } from "@/features/demo/DemoContext";
 import { generateDemoMetrics } from "@/features/demo/demoData";
 import { recoveryService } from "@/services/recoveryService";
+import {
+  notificationService,
+  MorningNotificationPreferences,
+} from "@/services/notifications";
 import { calculateBaseline } from "@/domain/recovery/baseline";
 import { calculateRecoveryDecision } from "@/domain/recovery/scoring";
 import { getTodayDateString, formatDisplayDate } from "@/lib/date";
@@ -57,10 +63,19 @@ export default function TodayScreen() {
   const [baselineData, setBaselineData] = useState<BaselineCalculationResult | null>(null);
   const [recentMetrics, setRecentMetrics] = useState<DailyMetricRow[]>([]);
   const [decision, setDecision] = useState<RecoveryDecision | null>(null);
+  const [notifPrefs, setNotifPrefs] = useState<MorningNotificationPreferences | null>(null);
+  const [notifJustEnabled, setNotifJustEnabled] = useState<boolean>(false);
 
   // Fetch today's metrics and historical baseline
   const loadHomeData = useCallback(async () => {
     setError(null);
+
+    if (!isDemoMode) {
+      notificationService
+        .getPreferences()
+        .then(setNotifPrefs)
+        .catch(() => {});
+    }
 
     // 0. Handle Marketing Demo Mode (immediate mock data generation)
     if (isDemoMode) {
@@ -258,14 +273,34 @@ export default function TodayScreen() {
           </Card>
         ) : !todayMetric || !decision ? (
           /* Empty State when no check-in for today exists */
-          <Card style={styles.emptyCard}>
-            <EmptyState
-              title="Today's recovery isn't ready yet"
-              description="Log your sleep duration, HRV, and resting heart rate to receive today's personalized recovery decision."
-              actionLabel="Add today's data"
-              onAction={() => router.push("/(app)/check-in")}
-            />
-          </Card>
+          <View>
+            <Card style={styles.emptyCard}>
+              <EmptyState
+                title="Today's recovery isn't ready yet"
+                description="Log your sleep duration, HRV, and resting heart rate to receive today's personalized recovery decision."
+                actionLabel="Add today's data"
+                onAction={() => router.push("/(app)/check-in")}
+              />
+            </Card>
+
+            {!isDemoMode &&
+              notifPrefs &&
+              notifPrefs.enabled &&
+              !notifPrefs.autoPaused && (
+                <CheckInSnoozeCard
+                  userId={user?.id}
+                  todayDate={todayDate}
+                  skippedDate={notifPrefs.skippedDate}
+                  snoozeAt={notifPrefs.snoozeAt}
+                  onUpdated={() => {
+                    notificationService
+                      .getPreferences()
+                      .then(setNotifPrefs)
+                      .catch(() => {});
+                  }}
+                />
+              )}
+          </View>
         ) : (
           /* Populated Recovery Experience */
           <View>
@@ -284,7 +319,46 @@ export default function TodayScreen() {
             {/* Contributing Biomarkers Breakdown */}
             <RecoveryFactors factors={decision.factors} recentMetrics={recentMetrics} />
 
-            
+            {/* Subtle Post-Check-In Morning Reminder Opt-In Card */}
+            {!isDemoMode &&
+              notifPrefs &&
+              !notifPrefs.enabled &&
+              !notifPrefs.promptDismissed &&
+              !notifPrefs.autoPaused && (
+                <MorningReminderOptInCard
+                  userId={user?.id}
+                  totalCheckInsCount={recentMetrics.length}
+                  latestStatus={decision.status}
+                  onEnabled={() => {
+                    setNotifPrefs((prev) =>
+                      prev
+                        ? { ...prev, enabled: true, promptDismissed: true, autoPaused: false }
+                        : prev
+                    );
+                    setNotifJustEnabled(true);
+                  }}
+                  onDismissed={() => {
+                    setNotifPrefs((prev) =>
+                      prev ? { ...prev, promptDismissed: true } : prev
+                    );
+                  }}
+                />
+              )}
+
+            {notifJustEnabled && (
+              <Card variant="muted" style={styles.tomorrowCard}>
+                <View style={styles.tomorrowHeader}>
+                  <Ionicons name="checkmark-circle-outline" size={15} color={colors.push} />
+                  <Text style={[styles.tomorrowTitle, { color: colors.push }]}>
+                    REMINDER SET FOR 7:30 AM
+                  </Text>
+                </View>
+                <Text style={styles.tomorrowBody}>
+                  We'll nudge you gently tomorrow morning—and skip today since you already checked in.
+                </Text>
+              </Card>
+            )}
+
             {/* Closed-Loop System & Tomorrow Hook Card */}
             <Card variant="muted" style={styles.tomorrowCard}>
               <View style={styles.tomorrowHeader}>

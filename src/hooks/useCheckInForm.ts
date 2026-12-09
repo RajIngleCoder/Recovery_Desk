@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "expo-router";
 import { useAuth } from "@/hooks/useAuth";
 import { recoveryService } from "@/services/recoveryService";
+import { notificationService } from "@/services/notifications";
 import {
   validateDailyMetricsInput,
   formatDailyMetricsError,
@@ -257,6 +258,17 @@ export function useCheckInForm(options?: UseCheckInFormOptions) {
       if (result.error) {
         setGeneralError(formatDailyMetricsError(result.error));
       } else {
+        // Cancel today's reminder & any pending same-day snooze if logged early, and reset 4-day clock
+        const syncAfterSave = async () => {
+          if (validation.sanitizedData?.date === todayDate) {
+            await notificationService.clearSkippedAndSnooze();
+          }
+          await notificationService.syncMorningNotificationSchedule({
+            userId: user.id,
+            resetPauseClock: true,
+          });
+        };
+        void syncAfterSave().catch(() => {});
         setSaveSuccess(true);
         setTimeout(() => {
           router.back();
@@ -288,6 +300,9 @@ export function useCheckInForm(options?: UseCheckInFormOptions) {
       if (result.error) {
         setGeneralError(formatDailyMetricsError(result.error));
       } else {
+        void notificationService
+          .syncMorningNotificationSchedule({ userId: user.id })
+          .catch(() => {});
         setShowDeleteModal(false);
         router.back();
       }

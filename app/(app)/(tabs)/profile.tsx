@@ -1,11 +1,23 @@
-import React, { useState } from "react";
+import React, { useState, useCallback } from "react";
 import { StyleSheet, View, Text, Switch, TouchableOpacity, Linking } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import { Screen, Card, AppButton, ConfirmModal } from "@/components/ui";
+import { useRouter, useFocusEffect } from "expo-router";
+import {
+  Screen,
+  Card,
+  AppButton,
+  ConfirmModal,
+  NotificationPermissionModal,
+} from "@/components/ui";
+import { MorningReminderTimeModal } from "@/components/profile/MorningReminderTimeModal";
 import { colors, radius, spacing, typography } from "@/constants";
 import { useAuth } from "@/hooks/useAuth";
 import { profileService } from "@/services/profileService";
+import {
+  notificationService,
+  MorningNotificationPreferences,
+} from "@/services/notifications";
+import { formatReminderTime } from "@/domain/notifications/morningSchedule";
 import { useDemoMode } from "@/features/demo/DemoContext";
 
 export default function ProfileScreen() {
@@ -14,7 +26,87 @@ export default function ProfileScreen() {
   const [showDeleteModal, setShowDeleteModal] = useState<boolean>(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState<boolean>(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [notifPrefs, setNotifPrefs] = useState<MorningNotificationPreferences>({
+    enabled: false,
+    hour: 7,
+    minute: 30,
+    promptDismissed: false,
+    autoPaused: false,
+    pauseTriggerAt: null,
+    skippedDate: null,
+    snoozeAt: null,
+  });
+  const [isUpdatingNotif, setIsUpdatingNotif] = useState<boolean>(false);
+  const [showTimeModal, setShowTimeModal] = useState<boolean>(false);
+  const [showPrePermModal, setShowPrePermModal] = useState<boolean>(false);
+  const [showNotifPermModal, setShowNotifPermModal] = useState<boolean>(false);
   const { isDemoMode, toggleDemoMode, demoProfile, demoScenario, setDemoScenario } = useDemoMode();
+
+  const loadNotificationPrefs = useCallback(async () => {
+    const prefs = await notificationService.getPreferences();
+    setNotifPrefs(prefs);
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadNotificationPrefs();
+    }, [loadNotificationPrefs])
+  );
+
+  const performEnableReminder = async () => {
+    setIsUpdatingNotif(true);
+    try {
+      const res = await notificationService.enableMorningReminders({
+        userId: user?.id,
+      });
+      setShowPrePermModal(false);
+      if (!res.granted) {
+        setShowNotifPermModal(true);
+        return;
+      }
+      await loadNotificationPrefs();
+    } finally {
+      setIsUpdatingNotif(false);
+    }
+  };
+
+  const handleToggleReminder = async (nextValue: boolean) => {
+    if (isUpdatingNotif) return;
+    setIsUpdatingNotif(true);
+    try {
+      if (nextValue) {
+        const perm = await notificationService.getPermissionStatus();
+        if (perm.granted) {
+          await performEnableReminder();
+          return;
+        }
+        if (!perm.canAskAgain) {
+          setShowNotifPermModal(true);
+          return;
+        }
+        setShowPrePermModal(true);
+        return;
+      } else {
+        await notificationService.disableMorningReminders();
+      }
+      await loadNotificationPrefs();
+    } finally {
+      setIsUpdatingNotif(false);
+    }
+  };
+
+  const handleSaveReminderTime = async (hour: number, minute: number) => {
+    setShowTimeModal(false);
+    setIsUpdatingNotif(true);
+    try {
+      await notificationService.updateReminderTime(hour, minute, {
+        userId: user?.id,
+      });
+      await loadNotificationPrefs();
+    } finally {
+      setIsUpdatingNotif(false);
+    }
+  };
 
   const isDemoActive = Boolean(__DEV__ && isDemoMode);
   const displayEmail = isDemoActive ? demoProfile.email : (user?.email || "Not set");
@@ -106,6 +198,61 @@ export default function ProfileScreen() {
           </TouchableOpacity>
         )}
       </Card>
+      {!isDemoActive && (
+        <Card style={styles.sectionCard}>
+          <View style={styles.demoModeHeader}>
+            <View style={styles.demoModeTitleRow}>
+              <Ionicons name="notifications-outline" size={16} color={colors.primary} />
+              <Text style={styles.sectionTitleNoMargin}>Morning Reminders</Text>
+            </View>
+            <Switch
+              value={notifPrefs.enabled && !notifPrefs.autoPaused}
+              onValueChange={handleToggleReminder}
+              disabled={isUpdatingNotif}
+              trackColor={{ false: colors.border, true: colors.primary }}
+              thumbColor={colors.surface}
+            />
+          </View>
+
+          <Text style={styles.demoModeDescription}>
+            {notifPrefs.autoPaused
+              ? "Paused automatically after 3 missed mornings to keep your lock screen clear."
+              : notifPrefs.enabled
+              ? `Daily check-in prompt at ${formatReminderTime(notifPrefs.hour, notifPrefs.minute)}. Skips automatically if you log early.`
+              : "Gentle daily reminder so you stay consistent with your morning check-ins."}
+          </Text>
+
+          {notifPrefs.autoPaused && (
+            <TouchableOpacity
+              onPress={() => handleToggleReminder(true)}
+              style={styles.resumeBanner}
+              accessibilityRole="button"
+              accessibilityLabel="Resume morning reminders"
+            >
+              <Text style={styles.resumeText}>Paused after 3 missed days — Tap to resume</Text>
+            </TouchableOpacity>
+          )}
+
+          <TouchableOpacity
+            style={[styles.legalRow, styles.noBorder, styles.reminderTimeRow]}
+            onPress={() => setShowTimeModal(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Change morning reminder time"
+          >
+            <View style={styles.legalLabelRow}>
+              <Ionicons name="time-outline" size={18} color={colors.textSecondary} />
+              <Text style={styles.legalLabel}>Reminder Time</Text>
+            </View>
+            <View style={styles.timeValueRow}>
+              <Text style={styles.timeValueText}>
+                {formatReminderTime(notifPrefs.hour, notifPrefs.minute)}
+              </Text>
+              <Ionicons name="chevron-forward-outline" size={16} color={colors.textMuted} />
+            </View>
+          </TouchableOpacity>
+        </Card>
+      )}
+
       {__DEV__ && (
         <Card style={styles.sectionCard}>
           <View style={styles.demoModeHeader}>
@@ -286,6 +433,36 @@ export default function ProfileScreen() {
         loading={isDeletingAccount}
         onConfirm={handleConfirmDeleteAccount}
         onCancel={() => setShowDeleteModal(false)}
+      />
+
+      <MorningReminderTimeModal
+        visible={showTimeModal}
+        initialHour={notifPrefs.hour}
+        initialMinute={notifPrefs.minute}
+        onSave={handleSaveReminderTime}
+        onCancel={() => setShowTimeModal(false)}
+      />
+
+      <NotificationPermissionModal
+        visible={showPrePermModal}
+        reminderTimeLabel={formatReminderTime(notifPrefs.hour, notifPrefs.minute)}
+        loading={isUpdatingNotif}
+        onConfirm={performEnableReminder}
+        onCancel={() => setShowPrePermModal(false)}
+      />
+
+      <ConfirmModal
+        visible={showNotifPermModal}
+        title="Notifications Disabled"
+        message="Enable notifications for Recovery Desk in your device settings to receive daily morning check-in reminders."
+        confirmText="Open Settings"
+        cancelText="Cancel"
+        iconName="notifications-off-outline"
+        onConfirm={() => {
+          setShowNotifPermModal(false);
+          void Linking.openSettings();
+        }}
+        onCancel={() => setShowNotifPermModal(false)}
       />
     </Screen>
   );
@@ -492,5 +669,35 @@ const styles = StyleSheet.create({
   },
   signOutButton: {
     marginBottom: spacing.xxl,
+  },
+  reminderTimeRow: {
+    marginTop: spacing.sm,
+    paddingTop: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderSubtle,
+  },
+  timeValueRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  timeValueText: {
+    fontSize: typography.sizes.sm,
+    fontWeight: typography.weights.semibold,
+    color: colors.primary,
+  },
+  resumeBanner: {
+    marginTop: spacing.sm,
+    backgroundColor: colors.moderateBackground,
+    borderWidth: 1,
+    borderColor: colors.moderateBorder,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  resumeText: {
+    fontSize: typography.sizes.xs,
+    fontWeight: typography.weights.semibold,
+    color: colors.moderate,
   },
 });
